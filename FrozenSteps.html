@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#091a31">
+<title>Frozen Steps</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08172b;color:#eef8ff;touch-action:none}
+#game{display:block;width:100%;height:100%;background:linear-gradient(#102e4d,#6babc4 72%,#d9f2f5)}
+.hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.panel{background:#07182bd9;border:1px solid #8bd9f477;border-radius:14px;padding:9px 13px;box-shadow:0 5px 20px #00101f55;backdrop-filter:blur(8px)}
+.brand{font-weight:900;letter-spacing:.5px;font-size:17px}.stats{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;font-size:13px}.stat b{color:#8ce7ff;font-size:17px;margin-inline-start:4px}
+.actions{position:fixed;top:82px;left:12px;display:flex;gap:7px;flex-direction:column;align-items:flex-start}
+button{border:1px solid #b9efff55;background:#0b2945eF;color:#f4fbff;padding:10px 13px;border-radius:12px;font-weight:750;font-size:13px;box-shadow:0 4px 14px #00101f55;touch-action:manipulation}
+button:active{transform:translateY(1px);background:#145078}
+#hint{position:fixed;top:82px;right:12px;max-width:min(48vw,330px);font-size:12px;line-height:1.6;color:#eaffff}
+#touch{position:fixed;bottom:16px;inset-inline:14px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+.pad{display:flex;gap:9px;pointer-events:auto}
+.ctrl{width:62px;height:58px;font-size:22px;border-radius:17px;background:#08223bd9}
+#freezeBtn{width:auto;min-width:110px;height:58px;font-size:14px;background:#0a3c5b}
+#jumpBtn{width:76px;height:70px;font-size:15px;background:#0c4564}
+#overlay{position:fixed;inset:0;display:none;place-items:center;background:#03101dcc;padding:20px;text-align:center}
+#overlay .panel{max-width:380px;padding:25px}
+#overlay h1{margin:0 0 8px;font-size:30px;color:#a8efff}
+#overlay p{line-height:1.7;color:#d5eaf5}
+@media(min-width:850px){#touch{opacity:.55}.ctrl{width:54px;height:48px}#hint{font-size:13px}}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Frozen Steps game"></canvas>
+<div class="hud">
+ <div class="panel"><div class="brand">❄ FROZEN STEPS</div><div style="font-size:11px;color:#b8d9e9">اصنع طريقك من محاولاتك</div></div>
+ <div class="panel stats"><span class="stat">الموتات <b id="deaths">0</b></span><span class="stat">النسخ <b id="copies">0</b></span></div>
+</div>
+<div id="hint" class="panel">تحرّك واقفز، وعندما تحتاج منصة جديدة اضغط «تجميد / موت». كل نسخة متجمدة تظل في مكانها.</div>
+<div class="actions">
+ <button id="restart">↻ إعادة من البداية</button>
+ <button id="mode">النمط: جسم متجمد</button>
+</div>
+<div id="touch">
+ <div class="pad"><button class="ctrl" id="left">◀</button><button class="ctrl" id="right">▶</button></div>
+ <div class="pad"><button id="freezeBtn">❄ تجميد / موت</button><button class="ctrl" id="jumpBtn">قفز</button></div>
+</div>
+<div id="overlay"><div class="panel"><h1>أحسنت! ❄</h1><p>وصلت إلى الأرض المقابلة. حاول مرة أخرى بعدد نسخ أقل، أو أعد المرحلة لمسح الطريق.</p><button id="again">العب مرة أخرى</button></div></div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const ui={deaths:document.getElementById('deaths'),copies:document.getElementById('copies'),overlay:document.getElementById('overlay'),mode:document.getElementById('mode')};
+const WORLD={width:1900,groundY:0,leftEnd:360,rightStart:1510};
+const PLAYER={w:30,h:48,speed:270,jump:610,gravity:1550};
+let viewW=innerWidth,viewH=innerHeight,dpr=1,scale=1,cameraX=0;
+let player,statues=[],deaths=0,won=false,mode='body',keys={left:false,right:false},last=0,acc=0;
+function resize(){viewW=innerWidth;viewH=innerHeight;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(viewW*dpr);canvas.height=Math.round(viewH*dpr);canvas.style.width=viewW+'px';canvas.style.height=viewH+'px';scale=Math.min(viewW/1050,viewH/590);WORLD.groundY=Math.max(390,Math.min(470,viewH*.77));}
+addEventListener('resize',resize);resize();
+function resetPlayer(){player={x:95,y:WORLD.groundY-PLAYER.h,vx:0,vy:0,onGround:true,dead:false};}
+function updateHud(){ui.deaths.textContent=deaths;ui.copies.textContent=statues.length;}
+function respawn(){resetPlayer();cameraX=0;}
+function freezePlayer(){
+ if(won||player.dead)return;
+ const x=Math.max(0,Math.min(WORLD.width-PLAYER.w,player.x));
+ const y=Math.max(65,Math.min(WORLD.groundY-PLAYER.h,player.y));
+ statues.push({x,y,w:mode==='body'?PLAYER.w:46,h:mode==='body'?PLAYER.h:46,kind:mode});
+ deaths++;updateHud();player.dead=true;
+ setTimeout(()=>{if(!won)respawn()},260);
+}
+function restart(){statues.length=0;deaths=0;won=false;ui.overlay.style.display='none';updateHud();respawn();}
+function jump(){if(player.onGround&&!player.dead&&!won){player.vy=-PLAYER.jump;player.onGround=false}}
+function bindHold(id,key){const el=document.getElementById(id);const down=e=>{e.preventDefault();keys[key]=true};const up=e=>{e.preventDefault();keys[key]=false};el.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,up));}
+bindHold('left','left');bindHold('right','right');
+document.getElementById('jumpBtn').addEventListener('pointerdown',e=>{e.preventDefault();jump()});
+document.getElementById('freezeBtn').addEventListener('click',freezePlayer);
+document.getElementById('restart').addEventListener('click',restart);
+document.getElementById('again').addEventListener('click',restart);
+ui.mode.addEventListener('click',()=>{mode=mode==='body'?'cube':'body';ui.mode.textContent=mode==='body'?'النمط: جسم متجمد':'النمط: مكعب جليدي'});
+addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp',' ','a','d','A','D','w','W','x','X'].includes(e.key))e.preventDefault();if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')keys.left=true;if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')keys.right=true;if(e.key===' '||e.key==='ArrowUp'||e.key.toLowerCase()==='w')jump();if(e.key.toLowerCase()==='x')freezePlayer()});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')keys.left=false;if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')keys.right=false});
+function groundAt(x){return (x+PLAYER.w>0&&x<WORLD.leftEnd)||(x+PLAYER.w>WORLD.rightStart&&x<WORLD.width)}
+function step(dt){
+ if(player.dead||won)return;
+ const dir=(keys.right?1:0)-(keys.left?1:0);player.vx=dir*PLAYER.speed;player.x=Math.max(0,Math.min(WORLD.width-PLAYER.w,player.x+player.vx*dt));
+ const oldBottom=player.y+PLAYER.h;player.vy+=PLAYER.gravity*dt;player.y+=player.vy*dt;player.onGround=false;
+ let landing=null;
+ if(player.vy>=0){
+  if(groundAt(player.x)&&oldBottom<=WORLD.groundY+3&&player.y+PLAYER.h>=WORLD.groundY)landing=WORLD.groundY;
+  for(const s of statues){const overlaps=player.x+PLAYER.w>s.x&&player.x<s.x+s.w;const top=s.y;if(overlaps&&oldBottom<=top+5&&player.y+PLAYER.h>=top&&(!landing||top<landing))landing=top;}
+ }
+ if(landing!==null){player.y=landing-PLAYER.h;player.vy=0;player.onGround=true}
+ if(player.y>viewH+180||player.y>WORLD.groundY+350){freezePlayer();return}
+ if(player.x+PLAYER.w>=WORLD.rightStart+65&&player.y+PLAYER.h<=WORLD.groundY+2){won=true;ui.overlay.style.display='grid'}
+}
+function drawBackground(){
+ const g=ctx.createLinearGradient(0,0,0,viewH);g.addColorStop(0,'#102e4d');g.addColorStop(.65,'#70b6cc');g.addColorStop(1,'#d8f4ef');ctx.fillStyle=g;ctx.fillRect(0,0,viewW,viewH);
+ ctx.fillStyle='#ffffffaa';for(let i=0;i<7;i++){const x=((i*317-cameraX*.18)%(viewW+180)+viewW+180)%(viewW+180)-70;const y=70+(i%3)*58;ctx.beginPath();ctx.arc(x,y,23,0,Math.PI*2);ctx.arc(x+25,y-8,30,0,Math.PI*2);ctx.arc(x+53,y,21,0,Math.PI*2);ctx.fill()}
+}
+function drawGround(x,w){ctx.fillStyle='#e7fbff';ctx.fillRect(x-cameraX,WORLD.groundY,w,viewH-WORLD.groundY);ctx.fillStyle='#8bd9e9';ctx.fillRect(x-cameraX,WORLD.groundY,w,9);ctx.fillStyle='#a8e9f1';for(let i=0;i<w;i+=34)ctx.fillRect(x-cameraX+i,WORLD.groundY+18,18,4)}
+function drawStatue(s){
+ const x=s.x-cameraX,y=s.y;
+ ctx.save();
+ if(s.kind==='cube'){ctx.fillStyle='#b9f2ff';ctx.strokeStyle='#f2ffff';ctx.lineWidth=3;ctx.fillRect(x,y,s.w,s.h);ctx.strokeRect(x+1.5,y+1.5,s.w-3,s.h-3);ctx.fillStyle='#ffffff88';ctx.beginPath();ctx.moveTo(x+7,y+7);ctx.lineTo(x+s.w-9,y+7);ctx.lineTo(x+7,y+s.h-10);ctx.fill()}
+ else{ctx.fillStyle='#9ceaff';ctx.strokeStyle='#efffff';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x+3,y+2,s.w-6,s.h-3,8);ctx.fill();ctx.stroke();ctx.fillStyle='#eaffff';ctx.beginPath();ctx.arc(x+s.w/2,y+10,7,0,Math.PI*2);ctx.fill();ctx.fillRect(x+8,y+20,s.w-16,15);ctx.fillStyle='#4a9db8';ctx.fillRect(x+9,y+12,4,3);ctx.fillRect(x+s.w-13,y+12,4,3)}
+ ctx.restore();
+}
+function render(){
+ drawBackground();ctx.save();ctx.translate(0,0);
+ drawGround(0,WORLD.leftEnd);drawGround(WORLD.rightStart,WORLD.width-WORLD.rightStart);
+ ctx.fillStyle='#efffff';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('البداية',130-cameraX,WORLD.groundY-25);ctx.fillText('الهدف ★',WORLD.rightStart+155-cameraX,WORLD.groundY-25);
+ for(const s of statues)if(s.x+s.w>cameraX-80&&s.x<cameraX+viewW+80)drawStatue(s);
+ if(!player.dead){const x=player.x-cameraX,y=player.y;ctx.fillStyle='#173e60';ctx.fillRect(x+5,y+17,PLAYER.w-10,29);ctx.fillStyle='#ffd6ad';ctx.beginPath();ctx.arc(x+PLAYER.w/2,y+10,10,0,Math.PI*2);ctx.fill();ctx.fillStyle='#d9f8ff';ctx.fillRect(x+4,y+23,PLAYER.w-8,7);ctx.fillStyle='#fff';ctx.fillRect(x+7,y+40,7,8);ctx.fillRect(x+18,y+40,7,8)}
+ ctx.restore();
+}
+function frame(t){const dt=Math.min((t-last)/1000||0,.032);last=t;if(!won&&!player.dead)step(dt);const target=Math.max(0,Math.min(WORLD.width-viewW,(player.x-viewW*.38)));cameraX+=(target-cameraX)*Math.min(1,dt*7);render();requestAnimationFrame(frame)}
+resetPlayer();updateHud();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
