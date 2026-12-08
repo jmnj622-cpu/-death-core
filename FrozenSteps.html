@@ -35,7 +35,7 @@ button:active{transform:translateY(1px);background:#145078}
  <div class="panel"><div class="brand">❄ FROZEN STEPS</div><div style="font-size:11px;color:#b8d9e9">اصنع طريقك من محاولاتك</div></div>
  <div class="panel stats"><span class="stat">الموتات <b id="deaths">0</b></span><span class="stat">النسخ <b id="copies">0</b></span></div>
 </div>
-<div id="hint" class="panel">تحرّك واقفز، وعندما تحتاج منصة جديدة اضغط «تجميد / موت». كل نسخة متجمدة تظل في مكانها.</div>
+<div id="hint" class="panel">اقفز بين منصات الجليد بحذر. زر التجميد يترك نسخة واحدة في مكانك ثم يعيدك للبداية. السقوط لا يصنع نسخة تلقائيًا.</div>
 <div class="actions">
  <button id="restart">↻ إعادة من البداية</button>
  <button id="mode">النمط: جسم متجمد</button>
@@ -53,20 +53,25 @@ const ui={deaths:document.getElementById('deaths'),copies:document.getElementByI
 const WORLD={width:1900,groundY:0,leftEnd:360,rightStart:1510};
 const PLAYER={w:30,h:48,speed:270,jump:610,gravity:1550};
 let viewW=innerWidth,viewH=innerHeight,dpr=1,scale=1,cameraX=0;
-let player,statues=[],deaths=0,won=false,mode='body',keys={left:false,right:false},last=0,acc=0;
-function resize(){viewW=innerWidth;viewH=innerHeight;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(viewW*dpr);canvas.height=Math.round(viewH*dpr);canvas.style.width=viewW+'px';canvas.style.height=viewH+'px';scale=Math.min(viewW/1050,viewH/590);WORLD.groundY=Math.max(390,Math.min(470,viewH*.77));}
+let player,statues=[],deaths=0,won=false,mode='body',keys={left:false,right:false},last=0,freezeUsed=false;
+const MAX_STATUES=7;
+const LEDGES=[{x:470,offset:105,w:112},{x:650,offset:145,w:105},{x:825,offset:90,w:105},{x:1000,offset:165,w:105},{x:1175,offset:115,w:105},{x:1350,offset:75,w:110}];
+function resize(){viewW=innerWidth;viewH=innerHeight;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(viewW*dpr);canvas.height=Math.round(viewH*dpr);canvas.style.width=viewW+'px';canvas.style.height=viewH+'px';ctx.setTransform(dpr,0,0,dpr,0,0);scale=Math.min(viewW/1050,viewH/590);WORLD.groundY=Math.max(390,Math.min(470,viewH*.77));}
 addEventListener('resize',resize);resize();
-function resetPlayer(){player={x:95,y:WORLD.groundY-PLAYER.h,vx:0,vy:0,onGround:true,dead:false};}
+function resetPlayer(){player={x:95,y:WORLD.groundY-PLAYER.h,vx:0,vy:0,onGround:true,dead:false};freezeUsed=false;}
 function updateHud(){ui.deaths.textContent=deaths;ui.copies.textContent=statues.length;}
 function respawn(){resetPlayer();cameraX=0;}
 function freezePlayer(){
- if(won||player.dead)return;
+ if(won||player.dead||freezeUsed||statues.length>=MAX_STATUES)return;
+ freezeUsed=true;
  const x=Math.max(0,Math.min(WORLD.width-PLAYER.w,player.x));
  const y=Math.max(65,Math.min(WORLD.groundY-PLAYER.h,player.y));
  statues.push({x,y,w:mode==='body'?PLAYER.w:46,h:mode==='body'?PLAYER.h:46,kind:mode});
  deaths++;updateHud();player.dead=true;
  setTimeout(()=>{if(!won)respawn()},260);
 }
+function fallRespawn(){if(player.dead||won)return;deaths++;updateHud();player.dead=true;setTimeout(()=>{if(!won)respawn()},260);}
+function ledgeTop(p){return WORLD.groundY-p.offset;}
 function restart(){statues.length=0;deaths=0;won=false;ui.overlay.style.display='none';updateHud();respawn();}
 function jump(){if(player.onGround&&!player.dead&&!won){player.vy=-PLAYER.jump;player.onGround=false}}
 function bindHold(id,key){const el=document.getElementById(id);const down=e=>{e.preventDefault();keys[key]=true};const up=e=>{e.preventDefault();keys[key]=false};el.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,up));}
@@ -86,10 +91,11 @@ function step(dt){
  let landing=null;
  if(player.vy>=0){
   if(groundAt(player.x)&&oldBottom<=WORLD.groundY+3&&player.y+PLAYER.h>=WORLD.groundY)landing=WORLD.groundY;
+  for(const p of LEDGES){const top=ledgeTop(p),overlaps=player.x+PLAYER.w>p.x&&player.x<p.x+p.w;if(overlaps&&oldBottom<=top+5&&player.y+PLAYER.h>=top&&(!landing||top<landing))landing=top;}
   for(const s of statues){const overlaps=player.x+PLAYER.w>s.x&&player.x<s.x+s.w;const top=s.y;if(overlaps&&oldBottom<=top+5&&player.y+PLAYER.h>=top&&(!landing||top<landing))landing=top;}
  }
  if(landing!==null){player.y=landing-PLAYER.h;player.vy=0;player.onGround=true}
- if(player.y>viewH+180||player.y>WORLD.groundY+350){freezePlayer();return}
+ if(player.y>viewH+180||player.y>WORLD.groundY+350){fallRespawn();return}
  if(player.x+PLAYER.w>=WORLD.rightStart+65&&player.y+PLAYER.h<=WORLD.groundY+2){won=true;ui.overlay.style.display='grid'}
 }
 function drawBackground(){
@@ -108,6 +114,7 @@ function render(){
  drawBackground();ctx.save();ctx.translate(0,0);
  drawGround(0,WORLD.leftEnd);drawGround(WORLD.rightStart,WORLD.width-WORLD.rightStart);
  ctx.fillStyle='#efffff';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('البداية',130-cameraX,WORLD.groundY-25);ctx.fillText('الهدف ★',WORLD.rightStart+155-cameraX,WORLD.groundY-25);
+ for(const p of LEDGES){const y=ledgeTop(p);if(p.x+p.w>cameraX-80&&p.x<cameraX+viewW+80){const x=p.x-cameraX;ctx.fillStyle='#b9efff';ctx.strokeStyle='#f4ffff';ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(x,y,p.w,15,5);ctx.fill();ctx.stroke();ctx.fillStyle='#ffffff99';ctx.fillRect(x+9,y+4,p.w-18,3);}}
  for(const s of statues)if(s.x+s.w>cameraX-80&&s.x<cameraX+viewW+80)drawStatue(s);
  if(!player.dead){const x=player.x-cameraX,y=player.y;ctx.fillStyle='#173e60';ctx.fillRect(x+5,y+17,PLAYER.w-10,29);ctx.fillStyle='#ffd6ad';ctx.beginPath();ctx.arc(x+PLAYER.w/2,y+10,10,0,Math.PI*2);ctx.fill();ctx.fillStyle='#d9f8ff';ctx.fillRect(x+4,y+23,PLAYER.w-8,7);ctx.fillStyle='#fff';ctx.fillRect(x+7,y+40,7,8);ctx.fillRect(x+18,y+40,7,8)}
  ctx.restore();
