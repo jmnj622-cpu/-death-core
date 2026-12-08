@@ -54,7 +54,6 @@ const WORLD={width:1900,groundY:0,leftEnd:360,rightStart:1510};
 const PLAYER={w:30,h:48,speed:270,jump:610,gravity:1550};
 let viewW=innerWidth,viewH=innerHeight,dpr=1,scale=1,cameraX=0;
 let player,statues=[],deaths=0,won=false,mode='body',keys={left:false,right:false},last=0,freezeUsed=false;
-const MAX_STATUES=7;
 const LEDGES=[{x:470,offset:105,w:112},{x:650,offset:145,w:105},{x:825,offset:90,w:105},{x:1000,offset:165,w:105},{x:1175,offset:115,w:105},{x:1350,offset:75,w:110}];
 function resize(){viewW=innerWidth;viewH=innerHeight;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(viewW*dpr);canvas.height=Math.round(viewH*dpr);canvas.style.width=viewW+'px';canvas.style.height=viewH+'px';ctx.setTransform(dpr,0,0,dpr,0,0);scale=Math.min(viewW/1050,viewH/590);WORLD.groundY=Math.max(390,Math.min(470,viewH*.77));}
 addEventListener('resize',resize);resize();
@@ -62,11 +61,13 @@ function resetPlayer(){player={x:95,y:WORLD.groundY-PLAYER.h,vx:0,vy:0,onGround:
 function updateHud(){ui.deaths.textContent=deaths;ui.copies.textContent=statues.length;}
 function respawn(){resetPlayer();cameraX=0;}
 function freezePlayer(){
- if(won||player.dead||freezeUsed||statues.length>=MAX_STATUES)return;
+ if(won||player.dead||freezeUsed)return;
  freezeUsed=true;
  const x=Math.max(0,Math.min(WORLD.width-PLAYER.w,player.x));
  const y=Math.max(65,Math.min(WORLD.groundY-PLAYER.h,player.y));
- statues.push({x,y,w:mode==='body'?PLAYER.w:46,h:mode==='body'?PLAYER.h:46,kind:mode});
+ const w=mode==='body'?PLAYER.w:46,h=mode==='body'?PLAYER.h:46;
+ const hitW=mode==='body'?20:24,hitH=mode==='body'?39:30;
+ statues.push({x,y,w,h,hitX:x+(w-hitW)/2,hitW,hitH,kind:mode});
  deaths++;updateHud();player.dead=true;
  setTimeout(()=>{if(!won)respawn()},260);
 }
@@ -92,7 +93,7 @@ function step(dt){
  if(player.vy>=0){
   if(groundAt(player.x)&&oldBottom<=WORLD.groundY+3&&player.y+PLAYER.h>=WORLD.groundY)landing=WORLD.groundY;
   for(const p of LEDGES){const top=ledgeTop(p),overlaps=player.x+PLAYER.w>p.x&&player.x<p.x+p.w;if(overlaps&&oldBottom<=top+5&&player.y+PLAYER.h>=top&&(!landing||top<landing))landing=top;}
-  for(const s of statues){const overlaps=player.x+PLAYER.w>s.x&&player.x<s.x+s.w;const top=s.y;if(overlaps&&oldBottom<=top+5&&player.y+PLAYER.h>=top&&(!landing||top<landing))landing=top;}
+  for(const s of statues){const overlaps=player.x+PLAYER.w>s.hitX&&player.x<s.hitX+s.hitW;const top=s.y;if(overlaps&&oldBottom<=top+5&&player.y+PLAYER.h>=top&&(!landing||top<landing))landing=top;}
  }
  if(landing!==null){player.y=landing-PLAYER.h;player.vy=0;player.onGround=true}
  if(player.y>viewH+180||player.y>WORLD.groundY+350){fallRespawn();return}
